@@ -47,9 +47,11 @@ class QuantumLayer(nn.Module):
             #expectation value of spin along the Z axis, ,,collapses" the quantum state to either +1 or -1, 
             # which is then used as input to the next layer of the neural network.
             return [qml.expval(qml.PauliZ(i)) for i in range(n_qubits)]
+        
+        self.circuit = circuit
+        self.weights = nn.Parameter(0.1 * torch.randn(n_reuploads, 2, n_qubits))
 
-    #Splits the (N,2) input into x and t, runs the circuit in batch, stacks the list of outputs into an (N, n_qubits) tensor,
-    #  and casts the dtype to float32.
+    #Splits the (N,2) input into x and t, runs the circuit in batch, stacks the list of outputs into an (N, n_qubits) tensor, and casts the dtype to float32.
     def forward(self, inp):
         x = inp[:, 0]
         t = inp[:, 1]
