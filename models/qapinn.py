@@ -3,10 +3,10 @@ import torch.nn as nn
 import pennylane as qml
 
 n_qubits = 4
-n_reuploads = 1  #increase to test "data re-uploading" ([4])
+n_reuploads = 1 
 
 '''
-In quantum layer we are using gate rotation angles as weights
+In quantum layer gate rotation angles as weights
 '''
 
 class QuantumLayer(nn.Module):
@@ -19,7 +19,7 @@ class QuantumLayer(nn.Module):
     The rest of architecture (fc2, fc3, fc_out) and loss function are the same as in ClassicalPINN.
     """
 
-    def __init__(self, n_qubits=4, n_reuploads=1):
+    def __init__(self, n_qubits=n_qubits, n_reuploads=n_reuploads):
         super().__init__()
         self.n_qubits = n_qubits
         self.n_reuploads = n_reuploads
@@ -44,12 +44,12 @@ class QuantumLayer(nn.Module):
                 for q in range(n_qubits):
                     qml.RY(weights[rep, 1, q], wires=q)
 
-            return [qml.expval(qml.PauliZ(i)) for i in range(n_qubits)] #expectation value of spin along the Z axis, ,,collapses" the quantum state to either +1 or -1, which is then used as input to the next layer of the neural network.
+            #expectation value of spin along the Z axis, ,,collapses" the quantum state to either +1 or -1, 
+            # which is then used as input to the next layer of the neural network.
+            return [qml.expval(qml.PauliZ(i)) for i in range(n_qubits)]
 
-        self.circuit = circuit
-        self.weights = nn.Parameter(0.1 * torch.randn(n_reuploads, 2, n_qubits))
-
-    #Splits the (N,2) input into x and t, runs the circuit in batch, stacks the list of outputs into an (N, n_qubits) tensor, and casts the dtype to float32.
+    #Splits the (N,2) input into x and t, runs the circuit in batch, stacks the list of outputs into an (N, n_qubits) tensor,
+    #  and casts the dtype to float32.
     def forward(self, inp):
         x = inp[:, 0]
         t = inp[:, 1]
@@ -59,20 +59,32 @@ class QuantumLayer(nn.Module):
         return out.to(inp.dtype)
 
 
-def build_quantum_layer(n_qubits=4, n_reuploads=1):
+#Thin factory wrapper around QuantumLayer, kept as its own named function rather than
+#instantiating QuantumLayer directly inside QAPINN. This gives one fixed call site to
+#change if the quantum-layer implementation is ever swapped (different ansatz,
+#different encoding) without touching QAPINN's own __init__.
+def build_quantum_layer(n_qubits=n_qubits, n_reuploads=n_reuploads):
     return QuantumLayer(n_qubits=n_qubits, n_reuploads=n_reuploads)
 
 
 class QAPINN(nn.Module):
-    def __init__(self, n_qubits=4, n_reuploads=1, hidden=20):
+    """
+    Hybrid PINN: same 4-affine-map stack as ClassicalPINN, except the first
+    hidden layer (Linear(2,hidden)+Tanh) is replaced by the VQC above.
+    """
+
+    def __init__(self, n_qubits=n_qubits, n_reuploads=n_reuploads, hidden=20):
         super().__init__()
         self.n_qubits = n_qubits
         self.q_layer = build_quantum_layer(n_qubits, n_reuploads)
-        self.fc2 = nn.Linear(n_qubits, hidden)
-        self.fc3 = nn.Linear(hidden, hidden)
-        self.fc_out = nn.Linear(hidden, 1)
+        self.fc2 = nn.Linear(n_qubits, hidden)   # n_qubits -> hidden: re-expand after the circuit's narrow output
+        self.fc3 = nn.Linear(hidden, hidden)     # hidden -> hidden: same as ClassicalPINN's 3rd hidden layer
+        self.fc_out = nn.Linear(hidden, 1)       # hidden -> 1: same output layer as ClassicalPINN
         self.act = nn.Tanh()
 
+    #Same (x,t) -> h0 concatenation as ClassicalPINN.forward, then the same chain of
+    #affine-map-plus-Tanh steps, except the first affine map is q_layer (a quantum
+    #circuit) instead of nn.Linear(2, hidden).
     def forward(self, x, t):
         inp = torch.cat([x, t], dim=1)
         q_out = self.act(self.q_layer(inp))
