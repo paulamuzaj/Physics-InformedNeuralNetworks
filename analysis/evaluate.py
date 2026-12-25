@@ -6,9 +6,9 @@ import torch
 from models.pinn import NU
 
 COLORS = {
-    "PINN": "#1b2a5c",
+    "PINN": "#4a6cf0",
     "small PINN": "#7cc4f0",
-    "QAPINN": "#c9a227",
+    "QAPINN": "#e0cf9a",
     "QAPINN no CNOT": "#f884aa",  
 }
 
@@ -41,12 +41,13 @@ def l2_error(model):
     return np.linalg.norm(guess - exact) / np.linalg.norm(exact)
 
 
+@plt.style.context("dark_background")
 def plot_solutions(models, path):
     """u(x) at three moments: exact solution and every model."""
     x = np.linspace(-1, 1, 256)
     fig, axes = plt.subplots(1, 3, figsize=(12, 3.5), sharey=True)
     for ax, t in zip(axes, (0.25, 0.5, 0.99)):
-        ax.plot(x, exact_solution(x, t), "k", label="exact")
+        ax.plot(x, exact_solution(x, t), "w", label="exact")
         for name, model in models.items():
             ax.plot(x, predict(model, x, t), "--", color=COLORS[name], label=name)
         ax.set(title=f"t = {t}", xlabel="x")
@@ -77,6 +78,7 @@ def plot_heatmaps(models, path):
     plt.close(fig)
 
 
+@plt.style.context("dark_background")
 def plot_curves(histories, path):
     """Training (solid) and validation (dashed) loss of every model."""
     fig, ax = plt.subplots(figsize=(7, 4))
