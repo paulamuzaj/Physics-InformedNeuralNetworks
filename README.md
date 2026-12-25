@@ -1,107 +1,111 @@
-# Physics-Informed Neural Networks: Classical vs. Quantum-Assisted (QAPINN)
+# Physics-Informed Neural Network for the Burgers equation
 
-Comparing a classical Physics-Informed Neural Network (PINN) against a hybrid
-quantum-classical variant (QAPINN), where the first hidden layer is replaced
-by a variational quantum circuit (VQC). Both models are trained to solve the
-1D viscous Burgers' equation without a mesh and without precomputed solution
-data, and are then analyzed with three explainability diagnostics
-(spectral complexity, Fourier expressivity, barren-plateau trainability) to
-characterize what the quantum layer actually changes.
-
-Full write-up, equations, and results: see the accompanying report
-(`report.pdf` / `report.tex`).
-
-## What's in this repository
+A neural network (PINN) learns to solve
 
 ```
-models/
-  pinn.py        Classical PINN: architecture, PDE residual (autodiff),
-                  loss, training loop, solution plot
-  qapinn.py       QAPINN: same pipeline, first hidden layer replaced by a
-                  variational quantum circuit (PennyLane)
-analysis/
-  complexity.py       Spectral-complexity comparison (product of per-layer
-                       spectral norms, a Lipschitz/generalization proxy)
-  fourier.py          Fourier-spectrum analysis of the trained quantum layer
-                       vs. its theoretical expressivity bound
-  barren_plateau.py   Gradient-variance (barren-plateau) trainability scan
-                       across qubit counts
-main.py           Entry point: trains both models, saves/loads checkpoints,
-                  runs all three diagnostics, and (optionally) sweeps QAPINN
-                  across several qubit counts
-requirements.txt  Pinned dependencies
+u_t + u*u_x - nu*u_xx = 0,   nu = 0.01/pi,   x in [-1, 1],   t in [0, 1]
+u(x, 0) = -sin(pi*x),        u(-1, t) = u(1, t) = 0
 ```
 
-## Setup
+The network never sees the solution. It is trained only to satisfy the equation, the initial condition and the boundary conditions.
+
+The second part checks what happens when the first hidden layer is replaced by a small variational quantum circuit (QAPINN).
+
+Built with PyTorch and PennyLane.
+
+## Files
+
+```
+models/pinn.py        PINN: network, equation, loss, training
+models/qapinn.py      the same network with a quantum first layer (VQC)
+analysis/evaluate.py  exact solution, L2 error, plots
+tune.py               chooses the training budget by validation loss
+main.py               trains and compares all models
+```
+
+Start reading from `models/pinn.py`.
+
+## How to run
 
 ```bash
 python -m venv .venv
-.venv\Scripts\activate        # Windows; use `source .venv/bin/activate` on Linux/macOS
+.venv\Scripts\activate        # Windows; on Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
+python main.py                # trains missing models, loads the rest
+python main.py --retrain      # trains everything again
 ```
 
-Requires Python 3.11+. Key dependencies: PyTorch, PennyLane, SciPy, NumPy,
-Matplotlib (see `requirements.txt` for pinned versions).
+Weights are saved in `checkpoints/`, plots in `results/`. The training budget is set in `CONFIG` in `main.py`.
 
-## Usage
+`tune.py` trains the PINN with six small budgets and compares their loss on new points (validation). Of these six, 1000 points and 500 L-BFGS steps had the lowest validation loss. This is not the best possible budget for the PINN: larger ones were not compared, because training QAPINN with them would take too long.
 
-Run the full pipeline with default settings (trains both models from scratch):
+## What is compared
 
-```bash
-python main.py
-```
+| Model | First hidden layer |
+|---|---|
+| PINN | 20 classical neurons |
+| small PINN | 4 classical neurons, about as many parameters as QAPINN |
+| QAPINN | 4-qubit circuit |
+| QAPINN no CNOT | the same circuit without entanglement |
 
-Useful flags:
+All models get the same number of points and training steps, and each is trained
+with 3 random seeds.
 
-```bash
-python main.py --skip-training          # load trained weights from checkpoints/ instead
-python main.py --skip-plots             # skip interactive solution plots (headless environments)
-python main.py --qubit-sweep 3,4,5      # compare QAPINN across qubit counts
-python main.py --epochs-lbfgs-quantum 500 --nf-quantum 10000  # compute-matched QAPINN run
-python main.py --help                   # full list of options
-```
+- **Training loss**: points used for learning.
+- **Validation loss**: new points, never used for learning.
+- **L2 error**: difference from the exact solution (0 = perfect, 1 = as bad as
+  always answering zero). It is needed because a low loss alone does not
+  guarantee a correct solution.
 
-Outputs: trained weights in `checkpoints/`, diagnostic plots
-(`fourier_spectrum.png`, `barren_plateau.png`, and `qubit_sweep.png` if
-`--qubit-sweep` is used) in the project root.
+In the circuit, even qubits encode `x` and odd qubits encode `t`, both as
+rotations by an angle (`RY(pi*x)`, `RY(pi*t)`).
 
-Individual modules (`models/pinn.py`, `models/qapinn.py`,
-`analysis/complexity.py`, `analysis/fourier.py`,
-`analysis/barren_plateau.py`) can also be run standalone for a quick
-smoke test on freshly initialized (untrained) models; see each file's
-`if __name__ == "__main__":` block.
+## Results
 
-## Sources and tools
+Mean of 3 seeds (+- standard deviation for the L2 error):
 
-- [1] Zheyuan Hu, Ameya D. Jagtap, George Em Karniadakis, and Kenji
-  Kawaguchi. "When do extended physics-informed neural networks (XPINNs)
-  improve generalization?" SIAM Journal on Scientific Computing,
-  44(5):A3158-A3182, 2022. (Norm-based / spectral-complexity
-  generalization bound used in `analysis/complexity.py`.)
-- [2] Maziar Raissi, Paris Perdikaris, and George Em Karniadakis. "Physics
-  informed deep learning (part I): Data-driven solutions of nonlinear
-  partial differential equations," 2017. (The PINN formulation this
-  project is built on.)
-- [3] "Effect of data encoding on the expressive power of variational
-  quantum-machine-learning models," Phys. Rev. A (Schuld, Sweke & Meyer).
-  (Data re-uploading and the Fourier-spectrum expressivity bound used in
-  `models/qapinn.py` and `analysis/fourier.py`.)
-- [4] McClean, Boixo, Smelyanskiy, Babbush & Neven. "Barren plateaus in
-  quantum neural network training landscapes," Nature Communications 9,
-  4812 (2018). (Barren-plateau diagnostic methodology used in
-  `analysis/barren_plateau.py`.)
-- QAPINN architecture (VQC replacing a classical PINN's first hidden
-  layer) and benchmark setup: WISER Global Quantum+AI Program 2026
-  challenge brief (WISER x BQP).
-- Implemented with PyTorch (autodiff, training), PennyLane (variational
-  quantum circuit simulation), SciPy (Latin Hypercube Sampling), and
-  Matplotlib (visualization).
+| Model | Parameters | L2 error | Validation loss | Training time |
+|---|---|---|---|---|
+| PINN | 921 | 0.227 +- 0.063 | 0.47 | 0.6 min |
+| small PINN | 553 | 0.227 +- 0.047 | 0.79 | 0.4 min |
+| QAPINN | 549 | 0.195 +- 0.024 | 0.09 | 15.4 min |
+| QAPINN no CNOT | 549 | 0.275 +- 0.075 | 0.22 | 15.1 min |
+
+(Three trainings ran at the same time on a CPU, so the times are approximate.)
+
+![Heatmaps](results/heatmaps.png)
+
+![Solutions](results/solutions.png)
+
+![Loss curves](results/loss_curves.png)
+
+- All models find the general shape of the solution. The largest differences are
+  near `x = 0`, where the solution becomes very steep.
+- With the same training budget, QAPINN has the lowest average error, but the
+  results of the models overlap. Three seeds are too few to say that it is better.
+- QAPINN trains about 25 times longer in simulation.
+- In the plotted runs (seed 0) the validation loss rises during L-BFGS while the training loss still falls. This is overfitting to the training points.
 
 ## Limitations
 
-Single benchmark equation (Burgers'), unequal training budget between the
-two models by default, and no analytical ground-truth or GAAF-PINN
-baseline.
+- One equation, one small circuit, three seeds.
+- The training budget was chosen for the PINN and then used for every model.
+- The budget is small. An earlier PINN trained with a larger budget (one seed,
+  different starting weights) reached an L2 error of about 0.12, lower than every
+  average in the table.
+- There is no early stopping, although the loss curves suggest it could help.
+- The quantum circuit is an ideal simulation: no measurement noise and no hardware errors.
+
+## Future work
+
+Estimating outputs from a finite number of shots, simulating noise, and running the trained circuit on a real QPU.
+
+## Sources
+
+- M. Raissi, P. Perdikaris, G. E. Karniadakis, "Physics informed deep learning
+  (part I)", 2017: the PINN method.
+- QAPINN idea and benchmark: WISER Global Quantum+AI Program 2026 challenge
+  brief (WISER x BQP).
 
 ## Author
 
